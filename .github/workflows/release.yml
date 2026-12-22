@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and pack without publishing to npm"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish @cloudthinker/sdk (npm)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+      - name: Verify version matches tag
+        env:
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+          const pkg = JSON.parse(require("node:fs").readFileSync("package.json", "utf8"));
+          if (process.env.GITHUB_REF_TYPE === "tag") {
+            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            if (tag !== pkg.version) {
+              console.error(`tag v${tag} != package.json ${pkg.version}`);
+              process.exit(1);
+            }
+          }
+          console.log(`verified @cloudthinker/sdk version: ${pkg.version}`);
+          '
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Verify package.json exports keep types before default
+        run: |
+          node -e '
+          const pkg = JSON.parse(require("node:fs").readFileSync("package.json", "utf8"));
+          for (const branch of ["import", "require"]) {
+            const keys = Object.keys(pkg.exports["."][branch]);
+            if (keys.indexOf("types") === -1 || keys.indexOf("default") === -1 || keys.indexOf("types") >= keys.indexOf("default")) {
+              console.error(`exports["."].${branch} must place "types" before "default", got:`, keys);
+              process.exit(1);
+            }
+          }
+          console.log("exports condition order verified: types before default");
+          '
+      - run: npm test
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm publish --dry-run --access public
+          else
+            npm publish --provenance --access public
+          fi
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" manifest.json \
+            --title "cloudthinker-typescript $TAG" \
+            --generate-notes

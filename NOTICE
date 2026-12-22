@@ -1,0 +1,5 @@
+CloudThinker Open-Source SDKs and API Contract
+
+This repository distributes official CloudThinker open-source client files exported from the canonical CloudThinker Public API contract. The accompanying manifest.json records the source commit, contract SHA-256 digest, and per-file SHA-256 digests.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). Third-party dependencies retain their own licenses and notices.

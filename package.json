@@ -1,0 +1,74 @@
+{
+  "name": "@cloudthinker/sdk",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Typed client for the CloudThinker public API",
+  "license": "Apache-2.0",
+  "author": "CloudThinker <engineering@cloudthinker.io>",
+  "keywords": [
+    "cloudthinker",
+    "sdk",
+    "api",
+    "ai",
+    "infrastructure",
+    "typescript"
+  ],
+  "homepage": "https://github.com/cloudthinker-ai/cloudthinker-typescript#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cloudthinker-ai/cloudthinker-typescript.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cloudthinker-ai/cloudthinker-typescript/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src",
+    "format": "oxfmt --check src",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/contract.test.mjs",
+    "clean": "rm -rf dist",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.14.0"
+  },
+  "devDependencies": {
+    "@typescript/native-preview": "7.0.0-dev.20260706.1",
+    "openapi-typescript": "7.8.0",
+    "oxfmt": "0.72.0",
+    "oxlint": "1.87.0",
+    "typescript": "5.9.3"
+  }
+}
