@@ -45,6 +45,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'approvals.requests.decide',
             }),
           ),
         /**
@@ -68,6 +69,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'approvals.requests.get',
             }),
           ),
         /**
@@ -93,6 +95,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'approvals.requests.list',
             }),
           ),
       },
@@ -122,6 +125,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'chat.conversations.list',
             }),
           ),
       },
@@ -147,6 +151,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'chat.runs.cancel',
             }),
           ),
         /**
@@ -168,6 +173,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'chat.runs.create',
             }),
           ),
         /**
@@ -188,6 +194,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'chat.runs.get',
             }),
           ),
         /**
@@ -209,6 +216,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'chat.runs.list',
             }),
           ),
       },
@@ -243,6 +251,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'chat.transcripts.get',
             }),
           ),
       },
@@ -270,6 +279,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'connections.executions.cancel',
             }),
           ),
         /**
@@ -302,6 +312,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'connections.executions.get',
             }),
           ),
       },
@@ -329,6 +340,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'connections.reads.create',
             }),
           ),
       },
@@ -336,7 +348,7 @@ function modules(core: Core) {
         /**
          * List Connections eligible for direct execution and their read/write capabilities.
          *
-         * Returns workspace Connections available on the direct CLI execution lane along with read/write switch and read-only status.
+         * Returns workspace Connections available for direct Connection execution along with read/write switch and read-only status.
          */
         list: (options?: Options) =>
           new Call<
@@ -351,6 +363,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'connections.targets.list',
             }),
           ),
       },
@@ -378,6 +391,9 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'connections.writes.create',
+              confirm: true,
+              defaultRetryPolicy: 'no-auto-retry-unknown',
             }),
           ),
         /**
@@ -410,6 +426,8 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'connections.writes.resume',
+              defaultRetryPolicy: 'no-auto-retry-unknown',
             }),
           ),
       },
@@ -434,6 +452,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'cyber.apps.get',
             }),
           ),
         /**
@@ -457,6 +476,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'cyber.apps.list',
             }),
           ),
       },
@@ -482,6 +502,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'cyber.audits.create',
             }),
           ),
         /**
@@ -502,6 +523,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'cyber.audits.get',
             }),
           ),
       },
@@ -536,6 +558,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'cyber.branches.findings',
             }),
           ),
         /**
@@ -559,6 +582,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'cyber.branches.get',
             }),
           ),
         /**
@@ -582,6 +606,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'cyber.branches.list',
             }),
           ),
       },
@@ -607,6 +632,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'cyber.findings.get',
             }),
           ),
         /**
@@ -630,6 +656,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'cyber.findings.list',
             }),
           ),
       },
@@ -657,6 +684,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'events.endpoints.create',
             }),
           ),
         /**
@@ -680,6 +708,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'events.endpoints.delete',
             }),
           ),
         /**
@@ -712,6 +741,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'events.endpoints.deliveries',
             }),
           ),
         /**
@@ -735,6 +765,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'events.endpoints.get',
             }),
           ),
         /**
@@ -758,6 +789,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'events.endpoints.list',
             }),
           ),
         /**
@@ -785,6 +817,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'events.endpoints.retry_delivery',
             }),
           ),
         /**
@@ -808,6 +841,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'events.endpoints.rotate_secret',
             }),
           ),
         /**
@@ -831,6 +865,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'events.endpoints.test',
             }),
           ),
         /**
@@ -863,6 +898,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'events.endpoints.update',
             }),
           ),
       },
@@ -885,6 +921,7 @@ function modules(core: Core) {
                 query: query,
                 body: undefined,
                 options,
+                operationId: 'events.events.list',
               }),
           ),
       },
@@ -914,6 +951,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'guardrails.patterns.create',
             }),
           ),
         /**
@@ -937,6 +975,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'guardrails.patterns.delete',
             }),
           ),
         /**
@@ -960,6 +999,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'guardrails.patterns.get',
             }),
           ),
         /**
@@ -985,6 +1025,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'guardrails.patterns.list',
             }),
           ),
         /**
@@ -1017,6 +1058,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'guardrails.patterns.update',
             }),
           ),
       },
@@ -1044,6 +1086,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'library.items.create',
             }),
           ),
         /**
@@ -1064,6 +1107,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'library.items.get',
             }),
           ),
         /**
@@ -1087,6 +1131,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'library.items.list',
             }),
           ),
         /**
@@ -1116,6 +1161,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'library.items.update',
             }),
           ),
       },
@@ -1143,6 +1189,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'optimize.issues.get',
             }),
           ),
         /**
@@ -1166,6 +1213,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'optimize.issues.list',
             }),
           ),
       },
@@ -1191,6 +1239,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'optimize.overview.get',
             }),
           ),
       },
@@ -1218,6 +1267,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'org.audit.list',
             }),
           ),
       },
@@ -1241,6 +1291,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'org.usage.get',
             }),
           ),
       },
@@ -1265,6 +1316,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'policy.approval_mode.get',
             }),
           ),
         /**
@@ -1290,6 +1342,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'policy.approval_mode.update',
             }),
           ),
       },
@@ -1312,6 +1365,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'policy.rules.get',
             }),
           ),
         /**
@@ -1335,6 +1389,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'policy.rules.list',
             }),
           ),
         /**
@@ -1364,6 +1419,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'policy.rules.update',
             }),
           ),
       },
@@ -1391,6 +1447,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.fixes.dismiss',
             }),
           ),
         /**
@@ -1414,6 +1471,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.fixes.done',
             }),
           ),
         /**
@@ -1434,6 +1492,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.fixes.get',
             }),
           ),
         /**
@@ -1457,6 +1516,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'resolve.fixes.list',
             }),
           ),
       },
@@ -1486,6 +1546,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.cancel_investigation',
             }),
           ),
         /**
@@ -1509,6 +1570,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.get',
             }),
           ),
         /**
@@ -1536,6 +1598,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.get_investigation',
             }),
           ),
         /**
@@ -1559,6 +1622,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.investigate',
             }),
           ),
         /**
@@ -1582,6 +1646,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.investigation',
             }),
           ),
         /**
@@ -1605,6 +1670,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.list',
             }),
           ),
         /**
@@ -1637,6 +1703,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.signals',
             }),
           ),
         /**
@@ -1669,6 +1736,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'resolve.incidents.update',
             }),
           ),
         /**
@@ -1692,6 +1760,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.incidents.verdict',
             }),
           ),
       },
@@ -1717,6 +1786,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'resolve.signals.create',
             }),
           ),
         /**
@@ -1740,6 +1810,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'resolve.signals.get',
             }),
           ),
         /**
@@ -1763,6 +1834,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'resolve.signals.list',
             }),
           ),
       },
@@ -1791,6 +1863,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'review.findings.get',
             }),
           ),
       },
@@ -1816,6 +1889,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'review.issues.get',
             }),
           ),
         /**
@@ -1839,6 +1913,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'review.issues.list',
             }),
           ),
       },
@@ -1864,6 +1939,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'review.releases.get',
             }),
           ),
         /**
@@ -1887,6 +1963,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'review.releases.list',
             }),
           ),
       },
@@ -1922,6 +1999,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'review.reviews.findings',
             }),
           ),
         /**
@@ -1945,6 +2023,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'review.reviews.get',
             }),
           ),
         /**
@@ -1968,6 +2047,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'review.reviews.list',
             }),
           ),
         /**
@@ -2000,6 +2080,7 @@ function modules(core: Core) {
               query: undefined,
               body: body,
               options,
+              operationId: 'review.reviews.run',
             }),
           ),
       },
@@ -2019,6 +2100,7 @@ function modules(core: Core) {
             query: undefined,
             body: undefined,
             options,
+            operationId: 'token.get',
           }),
         ),
     },
@@ -2045,10 +2127,35 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'workspace.agents.list',
             }),
           ),
       },
       connections: {
+        /**
+         * Get GCP keyless setup parameters for this workspace.
+         *
+         * Returns the non-secret Workload Identity Federation parameters needed to connect GCP without a service account key.
+         */
+        gcpKeylessSetupInfo: (options?: Options) =>
+          new Call<
+            DataOf<
+              Op<
+                '/v1/workspaces/{workspace_id}/workspace/connections/gcp/keyless-setup-info',
+                'get'
+              >
+            >
+          >(() =>
+            core.call({
+              method: 'get',
+              path: '/v1/workspaces/{workspace_id}/workspace/connections/gcp/keyless-setup-info',
+              pathParams: {},
+              query: undefined,
+              body: undefined,
+              options,
+              operationId: 'workspace.connections.gcp_keyless_setup_info',
+            }),
+          ),
         /**
          * Get one Connection: status, status message, tools, latest test.
          *
@@ -2070,6 +2177,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'workspace.connections.get',
             }),
           ),
         /**
@@ -2095,6 +2203,7 @@ function modules(core: Core) {
               query: query,
               body: undefined,
               options,
+              operationId: 'workspace.connections.list',
             }),
           ),
         /**
@@ -2118,6 +2227,7 @@ function modules(core: Core) {
               query: undefined,
               body: undefined,
               options,
+              operationId: 'workspace.connections.test',
             }),
           ),
       },

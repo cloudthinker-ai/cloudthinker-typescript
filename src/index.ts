@@ -22,6 +22,7 @@ export {
   type NetworkErrorOptions,
 } from './core/errors.js';
 export {
+  ExecutionPollError,
   TERMINAL_EXECUTION_STATES,
   isTerminalExecutionState,
   normalizeExecutionState,

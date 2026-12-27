@@ -513,6 +513,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/workspaces/{workspace_id}/workspace/connections/gcp/keyless-setup-info': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get GCP keyless setup parameters for this workspace.
+     * @description Returns the non-secret Workload Identity Federation parameters needed to connect GCP without a service account key.
+     */
+    get: operations['workspace.connections.gcp_keyless_setup_info'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/workspaces/{workspace_id}/workspace/connections/{connection_id}': {
     parameters: {
       query?: never;
@@ -1294,7 +1314,7 @@ export interface paths {
     };
     /**
      * List Connections eligible for direct execution and their read/write capabilities.
-     * @description Returns workspace Connections available on the direct CLI execution lane along with read/write switch and read-only status.
+     * @description Returns workspace Connections available for direct Connection execution along with read/write switch and read-only status.
      */
     get: operations['connections.targets.list'];
     put?: never;
@@ -2482,6 +2502,18 @@ export interface components {
     ConnectionLocation: {
       key: string;
       value: string;
+    };
+    /** GcpKeylessSetupInfo */
+    GcpKeylessSetupInfo: {
+      available: boolean;
+      aws_account_id?: string | null;
+      pool_id?: string | null;
+      provider_id?: string | null;
+      service_account_id?: string | null;
+      session_arn?: string | null;
+      subject?: string | null;
+      attribute_mapping?: string | null;
+      attribute_condition?: string | null;
     };
     /**
      * ConnectionPage
@@ -5179,6 +5211,7 @@ export interface components {
       caller_channel: string;
       mode: components['schemas']['ConnectionExecMode'];
       targets: string[];
+      payload_digest?: string;
       status: components['schemas']['ConnectionExecStatus'];
       timeout: number;
       run_in_background: boolean;
@@ -6585,6 +6618,34 @@ export interface operations {
       403: components['responses']['Forbidden'];
       404: components['responses']['NotFound'];
       422: components['responses']['ValidationError'];
+      429: components['responses']['RateLimited'];
+    };
+  };
+  'workspace.connections.gcp_keyless_setup_info': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Workspace to act in. Every call names it. */
+        workspace_id: components['parameters']['WorkspaceId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          'X-Request-ID': components['headers']['X-Request-ID'];
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GcpKeylessSetupInfo'];
+        };
+      };
+      401: components['responses']['Unauthenticated'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
       429: components['responses']['RateLimited'];
     };
   };

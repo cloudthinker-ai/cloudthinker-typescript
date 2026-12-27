@@ -17,6 +17,7 @@ export const DEFAULT_TIMEOUT_MS = 60_000;
 
 export const INTERNAL_RETRY_POLICY_HEADER = 'x-ct-sdk-retry-policy';
 export const INTERNAL_TIMEOUT_MS_HEADER = 'x-ct-sdk-timeout-ms';
+export const INTERNAL_TIMEOUT_FLOOR_MS_HEADER = 'x-ct-sdk-timeout-floor-ms';
 
 /** Configuration for the low-level HTTP transport. */
 export interface TransportOptions {
@@ -250,10 +251,17 @@ export function createTransport(
 
     const rawTimeout = headers.get(INTERNAL_TIMEOUT_MS_HEADER);
     headers.delete(INTERNAL_TIMEOUT_MS_HEADER);
+    const rawTimeoutFloor = headers.get(INTERNAL_TIMEOUT_FLOOR_MS_HEADER);
+    headers.delete(INTERNAL_TIMEOUT_FLOOR_MS_HEADER);
     const timeoutMs =
       rawTimeout !== null
         ? validateTimeoutMs(Number(rawTimeout))
-        : defaultTimeoutMs;
+        : rawTimeoutFloor !== null
+          ? Math.max(
+              defaultTimeoutMs,
+              validateTimeoutMs(Number(rawTimeoutFloor)),
+            )
+          : defaultTimeoutMs;
 
     const isWrite = WRITE_METHODS.has(original.method);
     if (isWrite && !headers.has('Idempotency-Key')) {
@@ -306,11 +314,13 @@ export function createTransport(
               unknownOutcome: isWrite,
             });
           }
+          const timedOutCause = isTimeoutError(cause);
           if (
             retryPolicy === 'no-auto-retry-unknown' ||
+            (isWrite && timedOutCause) ||
             attempt >= options.retries
           ) {
-            if (isTimeoutError(cause)) {
+            if (timedOutCause) {
               throw new APITimeoutError('Request timed out.', {
                 cause,
                 unknownOutcome: isWrite,

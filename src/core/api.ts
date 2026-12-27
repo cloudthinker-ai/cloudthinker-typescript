@@ -4,12 +4,20 @@ import { ConfigError, createApiError, parseErrorBody } from './errors.js';
 import { ConfirmationDeclinedError, SurfaceProfile } from './surface.js';
 import {
   INTERNAL_RETRY_POLICY_HEADER,
+  INTERNAL_TIMEOUT_FLOOR_MS_HEADER,
   INTERNAL_TIMEOUT_MS_HEADER,
   parseDigits,
   validateTimeoutMs,
   waitSeconds,
 } from './transport.js';
-import type { Meta, Method, Options, Result, WriteOptions } from './types.js';
+import type {
+  Meta,
+  Method,
+  Options,
+  Result,
+  RetryPolicy,
+  WriteOptions,
+} from './types.js';
 
 interface LooseOperation {
   parameters: {
@@ -31,6 +39,44 @@ export interface CallSpec {
   readonly query: Query | undefined;
   readonly body: unknown;
   readonly options: WriteOptions | Options | undefined;
+  readonly operationId?: string | undefined;
+  readonly confirm?: boolean | undefined;
+  readonly defaultRetryPolicy?: RetryPolicy | undefined;
+}
+
+const DEFAULT_CONNECTION_EXEC_TIMEOUT_S = 120;
+const CONNECTION_TIMEOUT_GRACE_S = 30;
+const CONNECTION_RESUME_TIMEOUT_FLOOR_MS =
+  (DEFAULT_CONNECTION_EXEC_TIMEOUT_S + CONNECTION_TIMEOUT_GRACE_S) * 1000;
+
+function connectionTimeoutFloorMs(
+  operationId: string | undefined,
+  body: unknown,
+): number | null {
+  if (operationId === 'connections.writes.resume') {
+    return CONNECTION_RESUME_TIMEOUT_FLOOR_MS;
+  }
+  if (
+    operationId !== 'connections.reads.create' &&
+    operationId !== 'connections.writes.create'
+  ) {
+    return null;
+  }
+  const obj =
+    typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  if (obj !== null && obj.run_in_background === true) {
+    return null;
+  }
+  const rawTimeout = obj?.timeout;
+  const execTimeoutS =
+    typeof rawTimeout === 'number' &&
+    Number.isFinite(rawTimeout) &&
+    rawTimeout > 0
+      ? rawTimeout
+      : DEFAULT_CONNECTION_EXEC_TIMEOUT_S;
+  return (execTimeoutS + CONNECTION_TIMEOUT_GRACE_S) * 1000;
 }
 
 function checkSegment(name: string, value: string): string {
@@ -142,9 +188,12 @@ export class Core {
     for (const [name, value] of Object.entries(spec.pathParams))
       path[name] = checkSegment(name, value);
     const writeOpts = isWrite(spec.options) ? spec.options : undefined;
-    if (this.#surface.confirm !== undefined && isWriteMethod(spec.method)) {
+    if (
+      this.#surface.confirm !== undefined &&
+      (spec.confirm === true || isWriteMethod(spec.method))
+    ) {
       const upperMethod = spec.method.toUpperCase();
-      const operation = `${upperMethod} ${spec.path}`;
+      const operation = spec.operationId ?? `${upperMethod} ${spec.path}`;
       const decision = await this.#surface.confirm({
         surface: this.#surface.surface,
         operation,
@@ -153,7 +202,7 @@ export class Core {
         target: writeOpts?.confirmTarget,
         summary: writeOpts?.confirmSummary,
       });
-      if (decision === 'deny') {
+      if (decision !== 'allow') {
         throw new ConfirmationDeclinedError(operation);
       }
     }
@@ -164,14 +213,21 @@ export class Core {
       if (writeOpts.etag !== undefined)
         mergedHeaders.set('If-Match', writeOpts.etag);
     }
-    if (spec.options?.retryPolicy !== undefined) {
-      mergedHeaders.set(INTERNAL_RETRY_POLICY_HEADER, spec.options.retryPolicy);
+    const effectiveRetryPolicy =
+      spec.options?.retryPolicy ?? spec.defaultRetryPolicy;
+    if (effectiveRetryPolicy !== undefined) {
+      mergedHeaders.set(INTERNAL_RETRY_POLICY_HEADER, effectiveRetryPolicy);
     }
     if (spec.options?.timeoutMs !== undefined) {
       mergedHeaders.set(
         INTERNAL_TIMEOUT_MS_HEADER,
         String(validateTimeoutMs(spec.options.timeoutMs)),
       );
+    } else {
+      const floorMs = connectionTimeoutFloorMs(spec.operationId, spec.body);
+      if (floorMs !== null) {
+        mergedHeaders.set(INTERNAL_TIMEOUT_FLOOR_MS_HEADER, String(floorMs));
+      }
     }
     const headers: Record<string, string> = {};
     for (const [k, v] of mergedHeaders.entries()) {

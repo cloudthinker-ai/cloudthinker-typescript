@@ -1,8 +1,10 @@
+import { CloudThinkerError, ConfigError } from './errors.js';
 import type { Meta } from './types.js';
 
 /** Execution states that stop {@link waitForExecution} polling. */
 export const TERMINAL_EXECUTION_STATES: ReadonlySet<string> = new Set<string>([
   'awaiting_approval',
+  'approved',
   'succeeded',
   'failed',
   'cancelled',
@@ -17,6 +19,7 @@ export type KnownExecutionState =
   | 'queued'
   | 'running'
   | 'awaiting_approval'
+  | 'approved'
   | 'succeeded'
   | 'failed'
   | 'cancelled'
@@ -73,6 +76,32 @@ export interface ExecutionWaitResult<T> {
   readonly finalUpdate: ExecutionPollUpdate<T> | null;
 }
 
+/** Error thrown when a poll inside {@link waitForExecution} fails, preserving progress for safe resumption. */
+export class ExecutionPollError<T = unknown> extends CloudThinkerError {
+  override readonly name = 'ExecutionPollError';
+  /** 1-based poll attempt that failed. */
+  readonly poll: number;
+  /** Last observed cursor before the failure, preserved for resumption. */
+  readonly cursor: string | null;
+  /** Last successful poll update before the failure, if any. */
+  readonly lastUpdate: ExecutionPollUpdate<T> | null;
+
+  constructor(
+    cause: unknown,
+    details: {
+      readonly poll: number;
+      readonly cursor: string | null;
+      readonly lastUpdate: ExecutionPollUpdate<T> | null;
+    },
+  ) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    super(`Execution poll ${details.poll} failed: ${detail}`, { cause });
+    this.poll = details.poll;
+    this.cursor = details.cursor;
+    this.lastUpdate = details.lastUpdate;
+  }
+}
+
 /** Configuration options for {@link waitForExecution}. */
 export interface ExecutionWaitOptions<T> {
   /** Initial delay between polls in milliseconds (default `250`). */
@@ -85,10 +114,54 @@ export interface ExecutionWaitOptions<T> {
   readonly timeoutMs?: number | undefined;
   /** Optional cap on total poll attempts. */
   readonly maxPolls?: number | undefined;
+  /** Optional starting cursor for resuming polling after an error or pause. */
+  readonly initialCursor?: string | null | undefined;
   /** Optional `AbortSignal` to cancel polling cleanly. */
   readonly signal?: AbortSignal | undefined;
   /** Optional callback invoked after every poll response. */
   readonly onUpdate?: ((update: ExecutionPollUpdate<T>) => void) | undefined;
+}
+
+function nowMs(): number {
+  return typeof globalThis.performance?.now === 'function'
+    ? globalThis.performance.now()
+    : Date.now();
+}
+
+function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
+  const handle: unknown = timer;
+  if (
+    typeof handle === 'object' &&
+    handle !== null &&
+    'unref' in handle &&
+    typeof (handle as { unref?: unknown }).unref === 'function'
+  ) {
+    (handle as { unref: () => void }).unref();
+  }
+}
+
+function racePoll<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      promise.catch(() => {});
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function nextIntervalMs(current: number, max: number, factor: number): number {
@@ -116,9 +189,13 @@ function sleepOrAbort(
   });
 }
 
-function pollCursor(current: string | null, received: string | null): string | null {
+function pollCursor(
+  current: string | null,
+  received: string | null,
+): string | null {
   if (received === null) return current;
-  if (current === null || !/^\d+$/.test(current) || !/^\d+$/.test(received)) return received;
+  if (current === null || !/^\d+$/.test(current) || !/^\d+$/.test(received))
+    return received;
   const previous = current.replace(/^0+/, '');
   const candidate = received.replace(/^0+/, '');
   const older =
@@ -127,12 +204,42 @@ function pollCursor(current: string | null, received: string | null): string | n
   return older ? current : received;
 }
 
+function validateWaitOptions(
+  initialIntervalMs: number,
+  maxIntervalMs: number,
+  timeoutMs: number,
+  maxPolls: number | undefined,
+): void {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new ConfigError('timeoutMs must be a positive finite number.');
+  }
+  if (!Number.isFinite(initialIntervalMs) || initialIntervalMs < 0) {
+    throw new ConfigError(
+      'initialIntervalMs must be a non-negative finite number.',
+    );
+  }
+  if (!Number.isFinite(maxIntervalMs) || maxIntervalMs < 0) {
+    throw new ConfigError(
+      'maxIntervalMs must be a non-negative finite number.',
+    );
+  }
+  if (
+    maxPolls !== undefined &&
+    (!Number.isFinite(maxPolls) || !Number.isInteger(maxPolls) || maxPolls < 0)
+  ) {
+    throw new ConfigError('maxPolls must be a non-negative finite integer.');
+  }
+}
+
 /**
  * Poll a long-running execution with exponential backoff and cursor forwarding
  * until it reaches a terminal state, times out, hits `maxPolls`, or is cancelled.
  */
 export async function waitForExecution<T>(
-  pollFn: (cursor: string | null) => Promise<ExecutionPollSnapshot<T>>,
+  pollFn: (
+    cursor: string | null,
+    signal: AbortSignal,
+  ) => Promise<ExecutionPollSnapshot<T>>,
   options: ExecutionWaitOptions<T> = {},
 ): Promise<ExecutionWaitResult<T>> {
   const initialIntervalMs = options.initialIntervalMs ?? 250;
@@ -143,9 +250,11 @@ export async function waitForExecution<T>(
   const signal = options.signal;
   const onUpdate = options.onUpdate;
 
-  const deadline = Date.now() + timeoutMs;
+  validateWaitOptions(initialIntervalMs, maxIntervalMs, timeoutMs, maxPolls);
+
+  const deadline = nowMs() + timeoutMs;
   let intervalMs = initialIntervalMs;
-  let cursor: string | null = null;
+  let cursor: string | null = options.initialCursor ?? null;
   let poll = 0;
   let lastUpdate: ExecutionPollUpdate<T> | null = null;
 
@@ -154,12 +263,50 @@ export async function waitForExecution<T>(
       return { stopReason: { kind: 'cancelled' }, finalUpdate: lastUpdate };
     }
 
-    if (Date.now() >= deadline) {
+    const remainingBeforePoll = deadline - nowMs();
+    if (remainingBeforePoll <= 0) {
       return { stopReason: { kind: 'timed_out' }, finalUpdate: lastUpdate };
     }
 
-    poll += 1;
-    const snapshot = await pollFn(cursor);
+    const attempt = poll + 1;
+    const pollController = new AbortController();
+    let deadlineFired = false;
+    const onCallerAbort = (): void => {
+      pollController.abort(signal?.reason);
+    };
+    signal?.addEventListener('abort', onCallerAbort, { once: true });
+    const deadlineTimer = setTimeout(() => {
+      deadlineFired = true;
+      const err = new Error('Execution wait timed out.');
+      err.name = 'TimeoutError';
+      pollController.abort(err);
+    }, remainingBeforePoll);
+    unrefTimer(deadlineTimer);
+
+    let snapshot: ExecutionPollSnapshot<T>;
+    try {
+      snapshot = await racePoll(
+        pollFn(cursor, pollController.signal),
+        pollController.signal,
+      );
+    } catch (cause) {
+      if (signal?.aborted) {
+        return { stopReason: { kind: 'cancelled' }, finalUpdate: lastUpdate };
+      }
+      if (deadlineFired || nowMs() >= deadline) {
+        return { stopReason: { kind: 'timed_out' }, finalUpdate: lastUpdate };
+      }
+      throw new ExecutionPollError<T>(cause, {
+        poll: attempt,
+        cursor,
+        lastUpdate,
+      });
+    } finally {
+      clearTimeout(deadlineTimer);
+      signal?.removeEventListener('abort', onCallerAbort);
+    }
+
+    poll = attempt;
     const state = normalizeExecutionState(snapshot.state);
     cursor = pollCursor(cursor, snapshot.cursor ?? null);
     const update: ExecutionPollUpdate<T> = {
@@ -182,17 +329,18 @@ export async function waitForExecution<T>(
     }
 
     lastUpdate = update;
-    const remaining = deadline - Date.now();
+    const remaining = deadline - nowMs();
     if (remaining <= 0) {
       return { stopReason: { kind: 'timed_out' }, finalUpdate: lastUpdate };
     }
 
-    const cancelled = await sleepOrAbort(
-      Math.min(intervalMs, remaining),
-      signal,
-    );
+    const sleepMs = Math.min(intervalMs, remaining);
+    const cancelled = await sleepOrAbort(Math.ceil(sleepMs), signal);
     if (cancelled) {
       return { stopReason: { kind: 'cancelled' }, finalUpdate: lastUpdate };
+    }
+    if (intervalMs >= remaining) {
+      return { stopReason: { kind: 'timed_out' }, finalUpdate: lastUpdate };
     }
 
     intervalMs = nextIntervalMs(intervalMs, maxIntervalMs, backoffFactor);

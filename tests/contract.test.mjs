@@ -13,6 +13,7 @@ import DefaultCloudThinker, {
   ConfigError,
   ConfirmationDeclinedError,
   ConflictError,
+  ExecutionPollError,
   InternalServerError,
   NetworkError,
   NotFoundError,
@@ -1000,18 +1001,347 @@ test('execution cursor never regresses across missing and stale responses', asyn
   assert.equal(result.finalUpdate.cursor, '11');
 });
 
-for (const timeoutMs of [0, 25]) {
-  test(`execution deadline prevents a late poll at ${timeoutMs} ms`, async () => {
-    const seen = [];
-    const result = await waitForExecution(
-      async (cursor) => {
-        seen.push(cursor);
-        return { state: cursor === null ? 'running' : 'succeeded', cursor: '17', payload: seen.length };
-      },
-      { initialIntervalMs: 1_000, timeoutMs },
+test('execution deadline prevents a late poll at 25 ms', async () => {
+  const seen = [];
+  const result = await waitForExecution(
+    async (cursor) => {
+      seen.push(cursor);
+      return { state: cursor === null ? 'running' : 'succeeded', cursor: '17', payload: seen.length };
+    },
+    { initialIntervalMs: 1_000, timeoutMs: 25 },
+  );
+  assert.equal(result.stopReason.kind, 'timed_out');
+  assert.deepEqual(seen, [null]);
+  assert.equal(result.finalUpdate?.cursor, '17');
+});
+
+test('waitForExecution rejects NaN, Infinity, non-positive timeoutMs, and invalid wait options with ConfigError', async () => {
+  const invalidOptions = [
+    { timeoutMs: Number.NaN },
+    { timeoutMs: Number.POSITIVE_INFINITY },
+    { timeoutMs: Number.NEGATIVE_INFINITY },
+    { timeoutMs: -1 },
+    { timeoutMs: 0 },
+    { initialIntervalMs: Number.NaN },
+    { initialIntervalMs: -1 },
+    { maxIntervalMs: Number.POSITIVE_INFINITY },
+    { maxIntervalMs: -5 },
+    { maxPolls: Number.NaN },
+    { maxPolls: -1 },
+    { maxPolls: 1.5 },
+  ];
+
+  for (const opts of invalidOptions) {
+    let called = false;
+    await assert.rejects(
+      () =>
+        waitForExecution(async () => {
+          called = true;
+          return { state: 'succeeded', payload: 1 };
+        }, opts),
+      (err) => err instanceof ConfigError,
+      `expected ConfigError for ${JSON.stringify(opts)}`,
     );
-    assert.equal(result.stopReason.kind, 'timed_out');
-    assert.deepEqual(seen, timeoutMs === 0 ? [] : [null]);
-    assert.equal(result.finalUpdate?.cursor, timeoutMs === 0 ? undefined : '17');
+    assert.equal(called, false);
+  }
+});
+
+test('writes.create and writes.resume default to no-auto-retry-unknown and honor explicit override', async () => {
+  routes.clear();
+  let createHits = 0;
+  let resumeHits = 0;
+  routes.set(
+    'POST /api/public/v1/workspaces/ws-1/connections/writes',
+    (_req, res) => {
+      createHits += 1;
+      sendJson(res, 503, {
+        error: {
+          code: 'dependency_unavailable',
+          category: 'dependency_unavailable',
+          message: 'indeterminate write outcome',
+          outcome: 'unknown',
+          retryable: true,
+        },
+      });
+    },
+  );
+  routes.set(
+    'POST /api/public/v1/workspaces/ws-1/connections/writes/exec-1/resume',
+    (_req, res) => {
+      resumeHits += 1;
+      if (resumeHits === 1) {
+        sendJson(res, 503, {
+          error: {
+            code: 'dependency_unavailable',
+            category: 'dependency_unavailable',
+            message: 'indeterminate resume outcome',
+            outcome: 'unknown',
+            retryable: true,
+          },
+        });
+        return;
+      }
+      sendJson(res, 200, makeExecution('exec-1', 'succeeded'));
+    },
+  );
+
+  const ct = new CloudThinker({
+    url: baseUrl,
+    workspace: 'ws-1',
+    token: 'ct_sat_abc',
+    retries: 3,
   });
-}
+
+  // Default policy on writes.create refuses retry without options.
+  await assert.rejects(
+    () =>
+      ct.connections.writes.create({
+        targets: ['pg-main'],
+        script: 'UPDATE t SET a = 1',
+        reasoning: 'audit test',
+      }),
+    (err) => err instanceof InternalServerError && err.hasUnknownOutcome(),
+  );
+  assert.equal(createHits, 1);
+
+  // Default policy on writes.resume refuses retry without options.
+  await assert.rejects(
+    () => ct.connections.writes.resume('exec-1'),
+    (err) => err instanceof InternalServerError && err.hasUnknownOutcome(),
+  );
+  assert.equal(resumeHits, 1);
+
+  // Explicit standard override allows retrying on writes.resume.
+  resumeHits = 0;
+  const resumed = await ct.connections.writes.resume(
+    'exec-1',
+    undefined,
+    { retryPolicy: 'standard' },
+  );
+  assert.equal(resumed.status, 'succeeded');
+  assert.equal(resumeHits, 2);
+});
+
+test('approved is a terminal execution state in waitForExecution', async () => {
+  assert.equal(isTerminalExecutionState('approved'), true);
+  assert.equal(isTerminalExecutionState('APPROVED'), true);
+  let polls = 0;
+  const result = await waitForExecution(
+    async () => {
+      polls += 1;
+      return {
+        state: polls === 1 ? 'awaiting_approval' : 'approved',
+        cursor: String(polls),
+        payload: { polls },
+      };
+    },
+    { initialIntervalMs: 5, timeoutMs: 2_000 },
+  );
+  assert.equal(polls, 1);
+  assert.deepEqual(result.stopReason, {
+    kind: 'terminal',
+    state: 'awaiting_approval',
+  });
+
+  const approvedRes = await waitForExecution(
+    async () => ({
+      state: 'approved',
+      cursor: '42',
+      payload: { ready: true },
+    }),
+    { initialIntervalMs: 5, timeoutMs: 2_000 },
+  );
+  assert.deepEqual(approvedRes.stopReason, {
+    kind: 'terminal',
+    state: 'approved',
+  });
+  assert.equal(approvedRes.finalUpdate?.cursor, '42');
+});
+
+test('sync connection execution operations apply timeout floor unless background or explicit timeoutMs', async () => {
+  routes.clear();
+  const slowReply = (_req, res, payload) => {
+    const timer = setTimeout(() => {
+      if (!res.writableEnded) {
+        sendJson(res, 200, payload);
+      }
+    }, 120);
+    res.on('close', () => clearTimeout(timer));
+  };
+  routes.set(
+    'POST /api/public/v1/workspaces/ws-1/connections/reads',
+    (req, res) => slowReply(req, res, makeExecution('exec-r1', 'succeeded')),
+  );
+  routes.set(
+    'POST /api/public/v1/workspaces/ws-1/connections/writes',
+    (req, res) => slowReply(req, res, makeExecution('exec-w1', 'succeeded')),
+  );
+  routes.set(
+    'POST /api/public/v1/workspaces/ws-1/connections/writes/exec-w1/resume',
+    (req, res) => slowReply(req, res, makeExecution('exec-w1', 'succeeded')),
+  );
+
+  // Client default timeout is 40ms, shorter than the 120ms server delay.
+  const ct = new CloudThinker({
+    url: baseUrl,
+    workspace: 'ws-1',
+    token: 'ct_sat_abc',
+    retries: 0,
+    timeoutMs: 40,
+  });
+
+  // Sync reads.create, writes.create, and writes.resume get >= 150s floor so 120ms succeeds.
+  const readRes = await ct.connections.reads.create({
+    targets: ['pg-main'],
+    script: 'SELECT 1',
+  });
+  assert.equal(readRes.id, 'exec-r1');
+
+  const writeRes = await ct.connections.writes.create({
+    targets: ['pg-main'],
+    script: 'UPDATE t SET a = 1',
+    reasoning: 'sync floor check',
+  });
+  assert.equal(writeRes.id, 'exec-w1');
+
+  const resumeRes = await ct.connections.writes.resume('exec-w1');
+  assert.equal(resumeRes.id, 'exec-w1');
+
+  // Background execution does NOT apply sync timeout floor -> times out at client 40ms.
+  await assert.rejects(
+    () =>
+      ct.connections.reads.create({
+        targets: ['pg-main'],
+        script: 'SELECT 1',
+        run_in_background: true,
+      }),
+    (err) => err instanceof APITimeoutError,
+  );
+
+  // Explicit per-request timeoutMs overrides the floor -> times out at 40ms.
+  await assert.rejects(
+    () =>
+      ct.connections.writes.resume('exec-w1', undefined, { timeoutMs: 40 }),
+    (err) => err instanceof APITimeoutError,
+  );
+});
+
+test('ConfirmHandler is fail-closed and receives canonical operationId for x-confirm operations', async () => {
+  routes.clear();
+  let networkHits = 0;
+  routes.set(
+    'POST /api/public/v1/workspaces/ws-1/connections/writes',
+    (_req, res) => {
+      networkHits += 1;
+      sendJson(res, 202, makeExecution('exec-w1', 'awaiting_approval'));
+    },
+  );
+
+  const seenOperations = [];
+  for (const invalidDecision of [undefined, null, '', 'maybe', 'deny']) {
+    const client = new CloudThinker({
+      url: baseUrl,
+      workspace: 'ws-1',
+      token: 'ct_sat_abc',
+      surface: new SurfaceProfile({
+        surface: 'desktop',
+        confirm: (req) => {
+          seenOperations.push(req.operation);
+          return /** @type {any} */ (invalidDecision);
+        },
+      }),
+    });
+    await assert.rejects(
+      () =>
+        client.connections.writes.create({
+          targets: ['pg-main'],
+          script: 'DELETE FROM t',
+          reasoning: 'fail-closed check',
+        }),
+      (err) =>
+        err instanceof ConfirmationDeclinedError &&
+        err.operation === 'connections.writes.create',
+    );
+  }
+  assert.equal(networkHits, 0);
+  assert.deepEqual(seenOperations, [
+    'connections.writes.create',
+    'connections.writes.create',
+    'connections.writes.create',
+    'connections.writes.create',
+    'connections.writes.create',
+  ]);
+});
+
+test('waitForExecution aborts in-flight poll on timeout/cancel, uses monotonic clock, and preserves cursor/lastUpdate on poll error', async () => {
+  // 1. In-flight deadline aborts poll signal promptly.
+  let pollSignalAbortedOnTimeout = false;
+  const startTimeout = performance.now();
+  const timedOut = await waitForExecution(
+    async (_cursor, signal) =>
+      await new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          pollSignalAbortedOnTimeout = true;
+          reject(signal.reason);
+        });
+      }),
+    { initialIntervalMs: 5, timeoutMs: 40 },
+  );
+  assert.equal(timedOut.stopReason.kind, 'timed_out');
+  assert.equal(pollSignalAbortedOnTimeout, true);
+  assert.ok(performance.now() - startTimeout < 500);
+
+  // 2. In-flight caller signal aborts poll signal promptly.
+  let pollSignalAbortedOnCancel = false;
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(new Error('stop now')), 25);
+  const cancelled = await waitForExecution(
+    async (_cursor, signal) =>
+      await new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          pollSignalAbortedOnCancel = true;
+          reject(signal.reason);
+        });
+      }),
+    { initialIntervalMs: 5, timeoutMs: 5_000, signal: ac.signal },
+  );
+  assert.equal(cancelled.stopReason.kind, 'cancelled');
+  assert.equal(pollSignalAbortedOnCancel, true);
+
+  // 3. Transient poll error preserves lastUpdate and cursor for resumption.
+  let attempt = 0;
+  let caughtPollErr = null;
+  try {
+    await waitForExecution(
+      async (cursor) => {
+        attempt += 1;
+        if (attempt === 1) {
+          assert.equal(cursor, null);
+          return { state: 'running', cursor: '10', payload: { lines: 1 } };
+        }
+        assert.equal(cursor, '10');
+        throw new NetworkError('transient 503');
+      },
+      { initialIntervalMs: 5, timeoutMs: 2_000 },
+    );
+  } catch (err) {
+    caughtPollErr = err;
+  }
+  assert.ok(caughtPollErr instanceof ExecutionPollError);
+  assert.equal(caughtPollErr.poll, 2);
+  assert.equal(caughtPollErr.cursor, '10');
+  assert.equal(caughtPollErr.lastUpdate?.cursor, '10');
+  assert.deepEqual(caughtPollErr.lastUpdate?.payload, { lines: 1 });
+  assert.ok(caughtPollErr.cause instanceof NetworkError);
+
+  // Resume from preserved cursor without regressing.
+  const resumed = await waitForExecution(
+    async (cursor) => {
+      assert.equal(cursor, '10');
+      return { state: 'succeeded', cursor: '12', payload: { lines: 2 } };
+    },
+    { initialCursor: caughtPollErr.cursor, initialIntervalMs: 5, timeoutMs: 2_000 },
+  );
+  assert.deepEqual(resumed.stopReason, { kind: 'terminal', state: 'succeeded' });
+  assert.equal(resumed.finalUpdate?.cursor, '12');
+});
