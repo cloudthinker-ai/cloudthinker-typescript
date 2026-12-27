@@ -116,6 +116,17 @@ function sleepOrAbort(
   });
 }
 
+function pollCursor(current: string | null, received: string | null): string | null {
+  if (received === null) return current;
+  if (current === null || !/^\d+$/.test(current) || !/^\d+$/.test(received)) return received;
+  const previous = current.replace(/^0+/, '');
+  const candidate = received.replace(/^0+/, '');
+  const older =
+    candidate.length < previous.length ||
+    (candidate.length === previous.length && candidate < previous);
+  return older ? current : received;
+}
+
 /**
  * Poll a long-running execution with exponential backoff and cursor forwarding
  * until it reaches a terminal state, times out, hits `maxPolls`, or is cancelled.
@@ -143,13 +154,17 @@ export async function waitForExecution<T>(
       return { stopReason: { kind: 'cancelled' }, finalUpdate: lastUpdate };
     }
 
+    if (Date.now() >= deadline) {
+      return { stopReason: { kind: 'timed_out' }, finalUpdate: lastUpdate };
+    }
+
     poll += 1;
     const snapshot = await pollFn(cursor);
     const state = normalizeExecutionState(snapshot.state);
-    const nextCursor = snapshot.cursor ?? null;
+    cursor = pollCursor(cursor, snapshot.cursor ?? null);
     const update: ExecutionPollUpdate<T> = {
       poll,
-      cursor: nextCursor,
+      cursor,
       state,
       payload: snapshot.payload,
       meta: snapshot.meta ?? null,
@@ -166,7 +181,6 @@ export async function waitForExecution<T>(
       return { stopReason: { kind: 'max_polls_reached' }, finalUpdate: update };
     }
 
-    cursor = nextCursor;
     lastUpdate = update;
     const remaining = deadline - Date.now();
     if (remaining <= 0) {

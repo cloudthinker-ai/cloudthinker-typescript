@@ -462,9 +462,9 @@ function modules(core: Core) {
       },
       audits: {
         /**
-         * Start a static code audit of a tag from CI.
+         * Start a static code audit from CI.
          *
-         * For GitHub Actions and GitLab CI jobs. Call it with the workload token the job got from `POST /oauth/token`; other tokens get 403 `public_code_audit_workload_required`. `repository` and `tag` must be the repository and tag the job runs for, as its signed OIDC token states; GitLab tags must be protected. The server resolves the tag to one commit and audits only that commit's source: scanners and agents read files, never run repository code, never prove exploits and never reach the network. Returns at once with the audit id; poll `cyber.audits.get` until `status` is `complete`, `partial` or `failed`. A retry with the same `Idempotency-Key` returns the same audit and queues nothing new. Audits cost credits.
+         * For GitHub Actions and GitLab CI jobs. Call it with the workload token the job got from `POST /oauth/token`; other tokens get 403 `public_code_audit_workload_required`. `repository` and exactly one of `tag`, `branch`, or `pull_request` must match the repository and ref the job runs for, as its signed OIDC token states; GitLab tags must be protected. The server resolves the ref to one commit and audits only that commit's source: scanners and agents read files, never run repository code, never prove exploits and never reach the network. Returns at once with the audit id; poll `cyber.audits.get` until `status` is `complete`, `partial` or `failed`. A retry with the same `Idempotency-Key` returns the same audit and queues nothing new. Audits cost credits.
          */
         create: (
           body: BodyOf<
@@ -1014,6 +1014,105 @@ function modules(core: Core) {
               method: 'patch',
               path: '/v1/workspaces/{workspace_id}/guardrails/patterns/{pattern_id}',
               pathParams: { pattern_id: patternId },
+              query: undefined,
+              body: body,
+              options,
+            }),
+          ),
+      },
+    },
+    library: {
+      items: {
+        /**
+         * Create a Library folder, page or file.
+         *
+         * A page or file needs a `folder_id`. When its name is taken in that folder, the new one gets a number at the end, so search first and update an existing item instead of saving a copy. A folder that already exists is returned as it is. Returns an `ETag` for later updates.
+         */
+        create: (
+          body: BodyOf<
+            Op<'/v1/workspaces/{workspace_id}/library/items', 'post'>
+          >,
+          options?: WriteOptions,
+        ) =>
+          new Call<
+            DataOf<Op<'/v1/workspaces/{workspace_id}/library/items', 'post'>>
+          >(() =>
+            core.call({
+              method: 'post',
+              path: '/v1/workspaces/{workspace_id}/library/items',
+              pathParams: {},
+              query: undefined,
+              body: body,
+              options,
+            }),
+          ),
+        /**
+         * Read a Library item and its current text.
+         *
+         * Returns an `ETag` when the text can be replaced.
+         */
+        get: (itemId: string, options?: Options) =>
+          new Call<
+            DataOf<
+              Op<'/v1/workspaces/{workspace_id}/library/items/{item_id}', 'get'>
+            >
+          >(() =>
+            core.call({
+              method: 'get',
+              path: '/v1/workspaces/{workspace_id}/library/items/{item_id}',
+              pathParams: { item_id: itemId },
+              query: undefined,
+              body: undefined,
+              options,
+            }),
+          ),
+        /**
+         * List or search Library items: folders, pages, files and Artifacts.
+         *
+         * Send `search` to look through names and text, or `folder_id` to open one folder. With neither, lists the top-level folders.
+         */
+        list: (
+          query?: QueryOf<
+            Op<'/v1/workspaces/{workspace_id}/library/items', 'get'>
+          >,
+          options?: Options,
+        ) =>
+          new Pager<
+            ItemOf<Op<'/v1/workspaces/{workspace_id}/library/items', 'get'>>
+          >((cursor) =>
+            core.page(cursor, {
+              method: 'get',
+              path: '/v1/workspaces/{workspace_id}/library/items',
+              pathParams: {},
+              query: query,
+              body: undefined,
+              options,
+            }),
+          ),
+        /**
+         * Replace the text of a page or file. History is kept.
+         *
+         * Send `If-Match` with the ETag from `library.items.get`. A folder, Artifact or binary file is refused.
+         */
+        update: (
+          itemId: string,
+          body: BodyOf<
+            Op<'/v1/workspaces/{workspace_id}/library/items/{item_id}', 'patch'>
+          >,
+          options?: WriteOptions,
+        ) =>
+          new Call<
+            DataOf<
+              Op<
+                '/v1/workspaces/{workspace_id}/library/items/{item_id}',
+                'patch'
+              >
+            >
+          >(() =>
+            core.call({
+              method: 'patch',
+              path: '/v1/workspaces/{workspace_id}/library/items/{item_id}',
+              pathParams: { item_id: itemId },
               query: undefined,
               body: body,
               options,

@@ -783,8 +783,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start a static code audit of a tag from CI.
-     * @description For GitHub Actions and GitLab CI jobs. Call it with the workload token the job got from `POST /oauth/token`; other tokens get 403 `public_code_audit_workload_required`. `repository` and `tag` must be the repository and tag the job runs for, as its signed OIDC token states; GitLab tags must be protected. The server resolves the tag to one commit and audits only that commit's source: scanners and agents read files, never run repository code, never prove exploits and never reach the network. Returns at once with the audit id; poll `cyber.audits.get` until `status` is `complete`, `partial` or `failed`. A retry with the same `Idempotency-Key` returns the same audit and queues nothing new. Audits cost credits.
+     * Start a static code audit from CI.
+     * @description For GitHub Actions and GitLab CI jobs. Call it with the workload token the job got from `POST /oauth/token`; other tokens get 403 `public_code_audit_workload_required`. `repository` and exactly one of `tag`, `branch`, or `pull_request` must match the repository and ref the job runs for, as its signed OIDC token states; GitLab tags must be protected. The server resolves the ref to one commit and audits only that commit's source: scanners and agents read files, never run repository code, never prove exploits and never reach the network. Returns at once with the audit id; poll `cyber.audits.get` until `status` is `complete`, `partial` or `failed`. A retry with the same `Idempotency-Key` returns the same audit and queues nothing new. Audits cost credits.
      */
     post: operations['cyber.audits.create'];
     delete?: never;
@@ -1403,6 +1403,54 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/v1/workspaces/{workspace_id}/library/items': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List or search Library items: folders, pages, files and Artifacts.
+     * @description Send `search` to look through names and text, or `folder_id` to open one folder. With neither, lists the top-level folders.
+     */
+    get: operations['library.items.list'];
+    put?: never;
+    /**
+     * Create a Library folder, page or file.
+     * @description A page or file needs a `folder_id`. When its name is taken in that folder, the new one gets a number at the end, so search first and update an existing item instead of saving a copy. A folder that already exists is returned as it is. Returns an `ETag` for later updates.
+     */
+    post: operations['library.items.create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/workspaces/{workspace_id}/library/items/{item_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read a Library item and its current text.
+     * @description Returns an `ETag` when the text can be replaced.
+     */
+    get: operations['library.items.get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Replace the text of a page or file. History is kept.
+     * @description Send `If-Match` with the ETag from `library.items.get`. A folder, Artifact or binary file is refused.
+     */
+    patch: operations['library.items.update'];
     trace?: never;
   };
 }
@@ -2291,7 +2339,7 @@ export interface components {
      * CodeAuditSourceRefKind
      * @enum {string}
      */
-    CodeAuditSourceRefKind: 'branch' | 'tag' | (string & {});
+    CodeAuditSourceRefKind: 'branch' | 'tag' | 'pull_request' | (string & {});
     /**
      * CodeAuditStatus
      * @enum {string}
@@ -4982,8 +5030,12 @@ export interface components {
     CodeAuditStart: {
       /** @description Repository path as the provider shows it: `owner/name` on GitHub, `group/project` on GitLab. It must be the repository the CI job runs in. */
       repository: string;
-      /** @description Tag to audit, such as `v0.2.0`. It must be the tag the CI job runs for. */
-      tag: string;
+      /** @description Tag to audit, such as `v0.2.0`. It must be the tag the CI job runs for. Provide exactly one of `tag`, `branch`, or `pull_request`. */
+      tag?: string | null;
+      /** @description Branch to audit, such as `main` or `feat/login`. It must be the branch the CI job runs for. Provide exactly one of `tag`, `branch`, or `pull_request`. */
+      branch?: string | null;
+      /** @description Pull request number (GitHub) or merge request IID (GitLab) to audit. It must match the PR or MR the CI job runs for. Provide exactly one of `tag`, `branch`, or `pull_request`. */
+      pull_request?: number | null;
     };
     /** CodeAuditStarted */
     CodeAuditStarted: {
@@ -4993,7 +5045,7 @@ export interface components {
        */
       id: string;
       status: components['schemas']['CodeAuditStatus'];
-      /** @description Commit the tag resolved to; the audit reads only this commit. */
+      /** @description Commit the ref resolved to; the audit reads only this commit. */
       head_sha: string;
     };
     /**
@@ -5224,6 +5276,103 @@ export interface components {
       workspace_id: string;
       data: components['schemas']['PublicEventRef'];
     };
+    /**
+     * LibraryItemKind
+     * @description What a Library item is. An `artifact` is an output an agent saved.
+     * @enum {string}
+     */
+    LibraryItemKind: 'folder' | 'page' | 'file' | 'artifact' | (string & {});
+    /**
+     * LibraryItem
+     * @description A folder, page, file or Artifact in Library.
+     */
+    LibraryItem: {
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['LibraryItemKind'];
+      name: string;
+      /** @description Folder names and the item name, joined by `/`. */
+      path: string;
+      /**
+       * Format: uuid
+       * @description Parent folder. Null at the top level.
+       */
+      folder_id: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** @description Page that opens the item in CloudThinker. */
+      url: string | null;
+      /** @description Text around the first match. Null without `search`. */
+      snippet: string | null;
+    };
+    /**
+     * LibraryItemDetail
+     * @description A Library item with its current text.
+     */
+    LibraryItemDetail: {
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['LibraryItemKind'];
+      name: string;
+      /** @description Folder names and the item name, joined by `/`. */
+      path: string;
+      /**
+       * Format: uuid
+       * @description Parent folder. Null at the top level.
+       */
+      folder_id: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** @description Page that opens the item in CloudThinker. */
+      url: string | null;
+      /** @description Text around the first match. Null without `search`. */
+      snippet: string | null;
+      /** @description Null for a folder. */
+      media_type: string | null;
+      /** @description Current text. Null for a folder or a binary file. */
+      text: string | null;
+      /** @description Whether `library.items.update` can replace the text. */
+      can_edit: boolean;
+    };
+    /**
+     * LibraryItemPage
+     * @description Library items. A folder listing starts with its folders, a search with the closest names.
+     */
+    LibraryItemPage: {
+      items: components['schemas']['LibraryItem'][];
+      /** @description Pass back as `cursor` for the next page. Null on the last page. */
+      next_cursor: string | null;
+    };
+    /**
+     * LibraryItemCreate
+     * @description A new folder, page or file.
+     */
+    LibraryItemCreate: {
+      /**
+       * @description `page` is a Markdown page people edit in Library. `file` keeps its own text type.
+       * @enum {string}
+       */
+      kind: 'folder' | 'page' | 'file' | (string & {});
+      name: string;
+      /**
+       * Format: uuid
+       * @description Parent folder. Required for a page or file. A folder without it is top level.
+       */
+      folder_id?: string | null;
+      /**
+       * @description Text of the page or file, up to 2 MB. Leave empty for a folder.
+       * @default
+       */
+      text: string;
+    };
+    /**
+     * LibraryItemUpdate
+     * @description The new text of a page or file.
+     */
+    LibraryItemUpdate: {
+      /** @description The whole new text. The part that changes may be up to 256 KB. */
+      text: string;
+    };
   };
   responses: {
     /** @description The request is malformed. */
@@ -5312,6 +5461,16 @@ export interface components {
     };
     /** @description The organization's plan does not include this feature. */
     PlanRequired: {
+      headers: {
+        'X-Request-ID': components['headers']['X-Request-ID'];
+        [name: string]: unknown;
+      };
+      content: {
+        'application/json': components['schemas']['ApiErrorResponse'];
+      };
+    };
+    /** @description The change is too large. */
+    PayloadTooLarge: {
       headers: {
         'X-Request-ID': components['headers']['X-Request-ID'];
         [name: string]: unknown;
@@ -8310,6 +8469,164 @@ export interface operations {
       403: components['responses']['Forbidden'];
       404: components['responses']['NotFound'];
       409: components['responses']['Conflict'];
+      422: components['responses']['ValidationError'];
+      429: components['responses']['RateLimited'];
+    };
+  };
+  'library.items.list': {
+    parameters: {
+      query?: {
+        /** @description Words to find in names and text. An item matches when it holds every word. */
+        search?: string;
+        /** @description Only items directly in this folder. Without it or `search`, the top-level folders. */
+        folder_id?: string;
+        /** @description Only this kind. Pages, files and Artifacts live in folders, so add `search` or `folder_id`. */
+        kind?: components['schemas']['LibraryItemKind'];
+        /** @description Items per page. */
+        limit?: components['parameters']['Limit'];
+        /** @description `next_cursor` from the previous page. */
+        cursor?: components['parameters']['Cursor'];
+      };
+      header?: never;
+      path: {
+        /** @description Workspace to act in. Every call names it. */
+        workspace_id: components['parameters']['WorkspaceId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          'X-Request-ID': components['headers']['X-Request-ID'];
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LibraryItemPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthenticated'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      422: components['responses']['ValidationError'];
+      429: components['responses']['RateLimited'];
+    };
+  };
+  'library.items.create': {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unique per logical write. A retry with the same key and body returns the first result. */
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        /** @description Workspace to act in. Every call names it. */
+        workspace_id: components['parameters']['WorkspaceId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LibraryItemCreate'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          'X-Request-ID': components['headers']['X-Request-ID'];
+          ETag: components['headers']['ETag'];
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LibraryItem'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthenticated'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      422: components['responses']['ValidationError'];
+      429: components['responses']['RateLimited'];
+    };
+  };
+  'library.items.get': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Workspace to act in. Every call names it. */
+        workspace_id: components['parameters']['WorkspaceId'];
+        /** @description Library item id. */
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          'X-Request-ID': components['headers']['X-Request-ID'];
+          ETag: components['headers']['ETag'];
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LibraryItemDetail'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthenticated'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      422: components['responses']['ValidationError'];
+      429: components['responses']['RateLimited'];
+    };
+  };
+  'library.items.update': {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The `ETag` from the last GET. A mismatch returns 412. */
+        'If-Match': components['parameters']['IfMatch'];
+        /** @description Unique per logical write. A retry with the same key and body returns the first result. */
+        'Idempotency-Key'?: components['parameters']['IdempotencyKeyOptional'];
+      };
+      path: {
+        /** @description Workspace to act in. Every call names it. */
+        workspace_id: components['parameters']['WorkspaceId'];
+        /** @description Library item id. */
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LibraryItemUpdate'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          'X-Request-ID': components['headers']['X-Request-ID'];
+          ETag: components['headers']['ETag'];
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LibraryItem'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthenticated'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      412: components['responses']['PreconditionFailed'];
+      413: components['responses']['PayloadTooLarge'];
       422: components['responses']['ValidationError'];
       429: components['responses']['RateLimited'];
     };

@@ -974,3 +974,44 @@ test('CR regressions: aborted OAuth flight resets cleanly, write headers dedupe 
   assert.equal(capturedHeaders.get('x-custom-default'), 'kept');
   assert.equal(capturedHeaders.get('idempotency-key'), 'write-key-canonical');
 });
+
+test('execution cursor never regresses across missing and stale responses', async () => {
+  const replies = ['9', '10', '09', null, '11', '1'];
+  const seen = [];
+  const updates = [];
+  const result = await waitForExecution(
+    async (cursor) => {
+      seen.push(cursor);
+      return {
+        state: seen.length === replies.length ? 'succeeded' : 'running',
+        cursor: replies[seen.length - 1],
+        payload: seen.length,
+      };
+    },
+    {
+      initialIntervalMs: 0,
+      maxPolls: replies.length,
+      onUpdate: (update) => updates.push(update.cursor),
+    },
+  );
+  assert.deepEqual(seen, [null, '9', '10', '10', '10', '11']);
+  assert.deepEqual(updates, ['9', '10', '10', '10', '11', '11']);
+  assert.equal(result.stopReason.kind, 'terminal');
+  assert.equal(result.finalUpdate.cursor, '11');
+});
+
+for (const timeoutMs of [0, 25]) {
+  test(`execution deadline prevents a late poll at ${timeoutMs} ms`, async () => {
+    const seen = [];
+    const result = await waitForExecution(
+      async (cursor) => {
+        seen.push(cursor);
+        return { state: cursor === null ? 'running' : 'succeeded', cursor: '17', payload: seen.length };
+      },
+      { initialIntervalMs: 1_000, timeoutMs },
+    );
+    assert.equal(result.stopReason.kind, 'timed_out');
+    assert.deepEqual(seen, timeoutMs === 0 ? [] : [null]);
+    assert.equal(result.finalUpdate?.cursor, timeoutMs === 0 ? undefined : '17');
+  });
+}
